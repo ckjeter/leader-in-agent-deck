@@ -40,6 +40,13 @@ limit_hold_minutes = 300  # after a worker hits a limit, keep its pool closed th
 enabled = true
 # pools = ["claude", "codex"]   # where challengers come from. Default: every pool with a default slot
 
+# `leader roster --drift` compares this file with the models your CLIs offer.
+# With auto = true the leader also edits this file after a task: it adds a newer
+# model of a family you already use, tries it in bakeoffs, and moves it into the
+# old one's default slot once it has done the work. Off: it only tells you.
+[upkeep]
+auto = false
+
 [hosts]                   # hostname -s -> short name written to the ledger
 "my-laptop" = "laptop"
 "my-cloud-vm" = "vm"

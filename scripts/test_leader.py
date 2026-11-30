@@ -125,7 +125,7 @@ class LaunchTests(unittest.TestCase):
     def roster_report(self, cls="impl"):
         with patch.object(leader, "host", return_value="test"), \
              contextlib.redirect_stdout(io.StringIO()) as output:
-            leader.cmd_roster(argparse.Namespace(cls=cls))
+            leader.cmd_roster(argparse.Namespace(cls=cls, drift=False))
         return json.loads(output.getvalue())
 
     def two_pools(self, used_a, used_b):
@@ -202,6 +202,41 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(config["model"], "x")
         self.assertEqual(config["projects"], {"/other": {"trust_level": "trusted"},
                                               str(self.root): {"trust_level": "trusted"}})
+
+    def drift(self, codex_models, pi_models):
+        home = self.root / "codex"
+        home.mkdir(exist_ok=True)
+        (home / "models_cache.json").write_text(json.dumps({"models": [{"slug": m} for m in codex_models]}))
+        store = self.root / "models-store.json"
+        store.write_text(json.dumps({"gate": {"models": [{"id": m} for m in pi_models]}, "etag": "x"}))
+        with patch.dict(leader.os.environ, {"CODEX_HOME": str(home), "PI_MODELS_STORE": str(store)}):
+            return leader.roster_drift(self.roster)
+
+    def test_drift_finds_newer_models_dropped_models_and_new_arrivals(self):
+        self.roster.update({
+            "defaults": {"impl": ["old-sol"], "review": ["old-sol", "gone"]},
+            "workers": {"old-sol": {"launch": ["-c", "codex", "--model", "gpt-6.1-sol"]},
+                        "new-sol": {"launch": ["-c", "codex", "--model", "gpt-6.2-sol"]},
+                        "gone": {"launch": ["-c", "codex", "--model", "gpt-5-nova"]},
+                        "qwen": {"launch": ["-cmd", "pi --model gate/qwen3.8-max"]},
+                        "claude": {"launch": ["-c", "claude", "--model", "claude-opus-5-5"]},
+                        "odd": {"launch": ["-c", "pi"]}}})
+        drift = self.drift(["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-sol", "gpt-6.2-astra"], ["qwen3.8-max", "qwen4-max", "qwen3.7-max"])
+        self.assertEqual(drift["checked"], ["codex", "pi:gate"])
+        self.assertEqual(drift["gone"], [{"worker": "gone", "model": "gpt-5-nova", "default_for": ["review"]}])
+        self.assertEqual(drift["newer"], [
+            {"worker": "old-sol", "model": "gpt-6.1-sol", "newer_model": "gpt-6.2-sol", "newer_worker": "new-sol",
+             "default_for": ["impl", "review"]},
+            {"worker": "qwen", "model": "qwen3.8-max", "newer_model": "qwen4-max", "newer_worker": None,
+             "default_for": []}])
+        self.assertEqual(drift["not_in_roster"], {"codex": ["gpt-6.2-astra"], "pi:gate": ["qwen4-max"]})
+
+    def test_drift_is_silent_about_a_harness_whose_model_list_cannot_be_read(self):
+        self.roster["workers"] = {"a": {"launch": ["-c", "codex", "--model", "gpt-6.1-sol"]}}
+        with patch.dict(leader.os.environ, {"CODEX_HOME": str(self.root / "none"),
+                                            "PI_MODELS_STORE": str(self.root / "none.json")}):
+            self.assertEqual(leader.roster_drift(self.roster),
+                             {"checked": [], "gone": [], "newer": [], "not_in_roster": {}})
 
     def test_brief_tells_the_worker_how_to_share_a_checkout(self):
         result, _ = self.launch([[]], '{"success":true,"session_id":"new"}', ok=True)
@@ -314,7 +349,7 @@ class LaunchTests(unittest.TestCase):
         with patch.object(leader.shutil, "which", side_effect=lambda exe: "/fake/pi" if exe == "pi" else None), \
              patch.object(leader, "host", return_value="test"), \
              contextlib.redirect_stdout(io.StringIO()) as output:
-            leader.cmd_roster(argparse.Namespace(cls="impl"))
+            leader.cmd_roster(argparse.Namespace(cls="impl", drift=False))
         workers = json.loads(output.getvalue())["workers"]
         self.assertTrue(workers["test"]["available"])
         self.assertFalse(workers["gone"]["available"])

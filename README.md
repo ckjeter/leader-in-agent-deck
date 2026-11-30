@@ -93,7 +93,7 @@ The ledger holds only what the leader knows: why a worker was picked and how goo
 
 ## Not built yet
 
-- **Roster upkeep.** [ONBOARD.md](ONBOARD.md) gets an agent to write your first roster. Nothing keeps it current yet when models, CLIs or subscriptions change.
+- **Roster upkeep for Claude models.** `leader roster --drift` reports where the roster has fallen behind the models your CLIs offer, and with `[upkeep] auto = true` the leader keeps the roster current by itself. It reads the model lists Codex and pi keep on disk. Claude Code keeps no such list, so Claude workers are not checked.
 - **Usage for every pool.** The leader routes around a pool that is running low, but today it can read remaining usage only for Claude. Reading the other pools would make that routing decision better informed.
 
 ## Requirements
