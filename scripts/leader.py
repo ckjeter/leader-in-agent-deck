@@ -15,6 +15,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import socket
 import subprocess
@@ -274,6 +275,94 @@ def pool_usage(roster, events):
     return report
 
 
+# ---------- drift ----------
+
+VERSION = re.compile(r"^(.*?)(\d+(?:[.-]\d+)*)(.*)$")
+
+
+def catalogs():
+    """Model ids each harness knows on this machine, from the files the CLIs keep. No network."""
+    found = {}
+    try:
+        cache = json.loads((Path(os.environ.get("CODEX_HOME", "~/.codex")).expanduser() / "models_cache.json").read_text())
+        found["codex"] = [m["slug"] for m in cache["models"] if m.get("visibility", "list") == "list"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    try:
+        store = json.loads(Path(os.environ.get("PI_MODELS_STORE", "~/.pi/agent/models-store.json")).expanduser().read_text())
+        for provider, entry in store.items():
+            if isinstance(entry, dict) and isinstance(entry.get("models"), list):
+                found[f"pi:{provider}"] = [m["id"] for m in entry["models"] if isinstance(m, dict) and m.get("id")]
+    except (OSError, ValueError, AttributeError):
+        pass
+    return found
+
+
+def worker_model(spec):
+    """(catalog, model id) a worker's launch flags select, or None when they cannot be read."""
+    launch = [str(x) for x in spec.get("launch", [])]
+    try:
+        if "-cmd" in launch:
+            launch = shlex.split(launch[launch.index("-cmd") + 1])
+            tool = launch[0]
+        else:
+            tool = launch[launch.index("-c") + 1]
+        model = launch[launch.index("--model") + 1]
+    except (ValueError, IndexError):
+        return None
+    if tool == "pi" and "/" in model:
+        provider, model = model.split("/", 1)
+        return f"pi:{provider}", model
+    return (tool, model) if tool != "pi" else None
+
+
+def family(model):
+    m = VERSION.match(model)
+    if not m:
+        return None
+    return (m.group(1), m.group(3)), tuple(int(n) for n in re.split(r"[.-]", m.group(2)))
+
+
+def roster_drift(roster):
+    """Where the roster has fallen behind the models the CLIs offer. Reports only, changes nothing."""
+    known = catalogs()
+    workers = roster.get("workers", {})
+    models = {w: worker_model(spec) for w, spec in workers.items()}
+    by_model = {m: w for w, m in models.items() if m}
+    slots = {}
+    for cls, order in roster.get("defaults", {}).items():
+        for w in order:
+            slots.setdefault(w, []).append(cls)
+    gone, newer = [], []
+    for w, m in models.items():
+        if not m or m[0] not in known:
+            continue
+        catalog, model = m
+        if model not in known[catalog]:
+            gone.append({"worker": w, "model": model, "default_for": slots.get(w, [])})
+        fam = family(model)
+        later = [(family(other)[1], other) for other in known[catalog]
+                 if fam and family(other) and family(other)[0] == fam[0] and family(other)[1] > fam[1]]
+        if later:
+            latest = max(later)[1]
+            newer.append({"worker": w, "model": model, "newer_model": latest,
+                          "newer_worker": by_model.get((catalog, latest)), "default_for": slots.get(w, [])})
+    have = {}
+    for m in models.values():
+        if m:
+            have.setdefault(m[0], []).append(m[1])
+
+    def superseded(catalog, model):
+        fam = family(model)
+        return any(fam and family(mine) and family(mine)[0] == fam[0] and family(mine)[1] >= fam[1]
+                   for mine in have[catalog])
+
+    unlisted = {catalog: sorted(i for i in set(ids) - set(have[catalog]) if not superseded(catalog, i))
+                for catalog, ids in known.items() if catalog in have}
+    return {"checked": sorted(known), "gone": gone, "newer": newer,
+            "not_in_roster": {c: ids for c, ids in unlisted.items() if ids}}
+
+
 # ---------- health ----------
 
 def cmd_health(args):
@@ -286,6 +375,10 @@ def cmd_health(args):
     report["pools"] = pool_usage(roster, read_ledger(host(roster)))
     clis = {w: shutil.which(spec["direct"][0]) is not None for w, spec in roster["workers"].items()}
     report["direct_cli_available"] = clis
+    drift = roster_drift(roster)
+    report["roster_drift"] = {"gone": len(drift["gone"]),
+                              "defaults_with_a_newer_model": sorted({w["worker"] for w in drift["newer"] if w["default_for"]}),
+                              "detail": "leader roster --drift"}
     if ok:
         report["mode"] = "normal"
     elif any(clis.values()):
@@ -299,6 +392,9 @@ def cmd_health(args):
 
 def cmd_roster(args):
     roster = load_roster()
+    if args.drift:
+        out(roster_drift(roster))
+        return
     h = host(roster)
     events = read_ledger(h)
     dispatches = [r for r in events if r.get("type") == "dispatch" and r.get("route") == "delegate"]
@@ -642,6 +738,7 @@ def main():
 
     p = sub.add_parser("roster")
     p.add_argument("--class", dest="cls", choices=CLASSES)
+    p.add_argument("--drift", action="store_true", help="compare the roster with the models the CLIs offer")
     p.set_defaults(fn=cmd_roster)
 
     p = sub.add_parser("launch")

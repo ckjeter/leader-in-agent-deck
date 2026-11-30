@@ -66,7 +66,7 @@ Quota decides who can take work, the roster order decides who should.
 - `route.<class>.pick` is the first worker in `defaults` that is installed and whose pool is `ok`. Use it. It is `null` when every default is closed: do the piece yourself or tell the user.
 - Count before you fan out. Several pieces going to one pool at once all draw from the same window. If the window is already past half, split the round across pools or run fewer pieces at a time.
 - Rerun `leader roster` before each round. Readings change while workers run, and other leaders share the same pools.
-- Do not pick by track record. The per-worker `ledger` counts are there to show how thin the data is. Grades in the ledger are for the user's analysis and are too few and too noisy to route on. The order in `defaults` is the user's own judgment and stays the rule until they change it.
+- Do not pick by track record. The per-worker `ledger` counts are there to show how thin the data is. Grades in the ledger are for the user's analysis and are too few and too noisy to route on. The order in `defaults` is the user's own judgment and stays the rule until they change it, or until roster upkeep (section 7) does.
 - Write one line on why. It goes into the ledger.
 
 Pieces with no dependency on each other launch at the same time.
@@ -162,6 +162,38 @@ If the user later disagrees with a grade:
 ```sh
 leader regrade --id <run id> --grade 1 --note "broke the build next day"
 ```
+
+## 7. Roster upkeep
+
+`health` shows `roster_drift`. When it reports a dropped model or a default with a newer model, run this after the report:
+
+```sh
+leader roster --drift
+```
+
+- `gone`: a worker whose model the CLI no longer offers. Launching it will fail.
+- `newer`: a worker whose model has a newer version in the same family, for example `gpt-6.1-sol` and `gpt-6.2-sol`. `newer_worker` is the roster entry for the newer model, or `null` when there is none. `default_for` lists the classes where the old one holds a default slot.
+- `not_in_roster`: models the CLI offers that no worker uses. Information only.
+
+The lists come from files the CLIs keep on this machine, so a CLI that has not been updated shows nothing new. A harness without such a file is not checked. `checked` says which were.
+
+What you do with it depends on `[upkeep] auto` in the roster.
+
+**Off, the default.** Add two or three lines to the report: what drifted and what you would change. Do not edit the roster.
+
+**On.** The user has handed you the upkeep. Edit the roster file that `health` names, then list every change in the report.
+
+1. **Add.** For a `newer` entry with `newer_worker: null`, add a worker for the newer model: copy the old entry, replace the model id in `launch` and `direct`, and write the date in its `note`. It gets no default slot yet.
+2. **Try.** While a newer worker has no default slot, use it as the bakeoff challenger for the classes its older version holds, in place of the suggested one.
+3. **Promote.** Put the newer worker in the old one's position in a class's default list once it has earned it in that class: it was used in a bakeoff against the old one, or it has two `done` rows with grade 2 or better and none failed. The old worker stays in the roster without that slot.
+4. **Drop.** Take a `gone` worker out of every default list. Leave its entry and say so in its `note`.
+
+Limits that hold even when it is on:
+
+- Never reorder workers of different families on grades. A few dozen grades do not rank them. If you think the order is wrong, say why in the report and let the user decide.
+- Never touch `[pools]`, `[budget]`, `[hosts]`, prices or caps.
+- Never commit or push the roster. The user syncs it.
+- One round of changes per task, after the report, never while workers are running.
 
 ## Configuration
 
