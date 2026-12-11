@@ -292,6 +292,43 @@ class LaunchTests(unittest.TestCase):
         self.assertTrue(pool["ok"])
         self.assertIsNone(pool["source"])
 
+    def command_gauge(self, stdout, returncode=0, **spec):
+        self.roster.update({"pools": {"go": {"gauge": "command", "gauge_command": ["~/bin/usage", "go"], **spec}},
+                            "defaults": {"impl": ["test"]}})
+        done = unittest.mock.MagicMock(stdout=stdout, returncode=returncode)
+        with patch.object(leader.subprocess, "run", return_value=done) as run:
+            return self.roster_report()["pools"]["go"], run
+
+    def test_command_gauge_reads_windows_from_the_pools_own_command(self):
+        reading = {"windows": [{"label": "7d", "used_percentage": 95, "resets_at": 1893474000},
+                               {"label": "1d", "used_percentage": 10}], "as_of": 1700000000}
+        pool, run = self.command_gauge(json.dumps(reading))
+        self.assertEqual(run.call_args.args[0], [str(Path("~/bin/usage").expanduser()), "go"])
+        self.assertEqual(pool["source"], "gauge command")
+        self.assertEqual(pool["why"], ["7d window at 95%"])
+        self.assertFalse(pool["stale"])
+        self.assertIsNone(pool["windows"][1]["resets_at"])
+        # Inside the time to live the kept reading answers, and the command is not run again.
+        pool, run = self.command_gauge("not json")
+        run.assert_not_called()
+        self.assertEqual(pool["why"], ["7d window at 95%"])
+
+    def test_command_gauge_falls_back_to_the_last_good_reading_marked_stale(self):
+        for stdout, code in (("<html>", 0), ('{"windows": []}', 0), ('{"windows": [{"label": "7d"}]}', 0), ("", 1)):
+            with self.subTest(stdout=stdout, code=code):
+                pool, _ = self.command_gauge(stdout, code, gauge_ttl_seconds=0)
+                self.assertTrue(pool["ok"])
+                self.assertIsNone(pool["source"])
+        good = {"windows": [{"label": "5h", "used_percentage": 20, "resets_at": 1893474000}], "stale": True}
+        pool, _ = self.command_gauge(json.dumps(good), gauge_ttl_seconds=0)
+        self.assertTrue(pool["stale"])
+        pool, run = self.command_gauge("", 1, gauge_ttl_seconds=0)
+        run.assert_called_once()
+        self.assertEqual((pool["source"], pool["stale"]), ("gauge command", True))
+        self.assertEqual(pool["windows"][0]["used_percentage"], 20)
+        with patch.object(leader.subprocess, "run", side_effect=leader.subprocess.TimeoutExpired("x", 1)):
+            self.assertTrue(self.roster_report()["pools"]["go"]["stale"])
+
     def wait(self, status, output, queued_grace=999, idle_grace=999):
         sessions = [{"id": "new", "status": status}]
         with patch.object(leader, "ad_json", return_value=sessions), \

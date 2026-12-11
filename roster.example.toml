@@ -67,6 +67,18 @@ limits = "5h, weekly and monthly windows, shared across all models and every too
 gauge = "opencode-go"     # asks the gateway, with the key from $OPENCODE_API_KEY or the pi or opencode auth file
 console = "https://opencode.ai/console"
 
+# Any other pool: your own command. It prints one JSON object and exits 0:
+#   {"windows": [{"label": "7d", "used_percentage": 20, "resets_at": 1893474000}], "as_of": 1893400000, "stale": false}
+# `label` picks the cap (`max_<label>` under [budget], 90 when there is none). `resets_at` and `as_of` are Unix
+# seconds, and `resets_at`, `as_of` and `stale` may be left out. The last good reading is kept under
+# $LEADER_HOME/cache, reused for `gauge_ttl_seconds`, and shown with `stale: true` when the command fails.
+# [pools.my-plan]
+# kind = "subscription"
+# gauge = "command"
+# gauge_command = ["~/bin/my-usage", "my-plan"]
+# gauge_ttl_seconds = 300       # default
+# gauge_timeout_seconds = 30    # default
+
 # Default worker order per task class. First healthy one wins.
 # When a pool hits its limit the leader skips to the next entry.
 # Gateway workers are left out on purpose. Add one to a list to give it work.
