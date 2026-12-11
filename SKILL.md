@@ -62,7 +62,7 @@ leader roster --class impl
 
 Quota decides who can take work, the roster order decides who should.
 
-- `pools` gives each pool's usage windows as the provider reports them, how old the reading is (`age_minutes`), and when a worker last hit a limit. `ok: false` means do not dispatch there, and `why` says what closed it: a window over its cap, or a limit hit within the hold time. A pool with `source: null` has no gauge. Its `ok` only knows about past limit hits, so send it one piece at a time.
+- `pools` gives each pool's usage windows as the provider reports them, how old the reading is (`age_minutes`), and when a worker last hit a limit. `ok: false` means do not dispatch there, and `why` says what closed it: a window over its cap, or a limit hit within the hold time. `stale: true` means the gauge could not be read just now and this is the last reading it gave, so weigh it by `age_minutes`. A pool with `source: null` has no gauge. Its `ok` only knows about past limit hits, so send it one piece at a time.
 - `route.<class>.pick` is the first worker in `defaults` that is installed and whose pool is `ok`. Use it. It is `null` when every default is closed: do the piece yourself or tell the user.
 - Count before you fan out. Several pieces going to one pool at once all draw from the same window. If the window is already past half, split the round across pools or run fewer pieces at a time.
 - Rerun `leader roster` before each round. Readings change while workers run, and other leaders share the same pools.
