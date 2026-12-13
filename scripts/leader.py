@@ -269,7 +269,12 @@ def pool_usage(roster, events):
     for name, spec in roster.get("pools", {}).items():
         gauge = str(spec.get("gauge", ""))
         entry = {"windows": None, "as_of": None, "source": None}
-        if gauge.startswith("agent-deck"):
+        # One roster serves every machine, and a machine need not have every platform. No worker here, no gauge to read.
+        clis = {w["direct"][0] for w in roster.get("workers", {}).values() if w.get("pool") == name and w.get("direct")}
+        installed = not clis or any(shutil.which(c) for c in clis)
+        if not installed:
+            pass
+        elif gauge.startswith("agent-deck"):
             deck = deck if deck is not None else (ad_json("usage", timeout=30) or {})
             for p in deck.get("providers", []):
                 if p.get("id") == spec.get("provider", name):
@@ -298,6 +303,7 @@ def pool_usage(roster, events):
         if hits and current - datetime.fromisoformat(hits[-1]["ts"]).timestamp() < hold:
             why.append(f"a worker hit its limit at {hits[-1]['ts']}")
         entry["age_minutes"] = round((current - entry["as_of"]) / 60) if entry["as_of"] else None
+        entry["installed"] = installed
         entry["ok"] = not why
         entry["why"] = why
         entry["room_for_bakeoff"] = not why and room and entry["windows"] is not None

@@ -313,6 +313,13 @@ class LaunchTests(unittest.TestCase):
         run.assert_not_called()
         self.assertEqual(pool["why"], ["7d window at 95%"])
 
+    def test_a_pool_with_no_worker_on_this_machine_is_not_gauged(self):
+        self.assertTrue(self.command_gauge('{"windows": [{"label": "7d", "used_percentage": 1}]}')[0]["installed"])
+        with patch.object(leader.shutil, "which", return_value=None):
+            pool, run = self.command_gauge("{}", gauge_ttl_seconds=0)
+        run.assert_not_called()
+        self.assertEqual((pool["installed"], pool["source"], pool["ok"]), (False, None, True))
+
     def test_command_gauge_falls_back_to_the_last_good_reading_marked_stale(self):
         for stdout, code in (("<html>", 0), ('{"windows": []}', 0), ('{"windows": [{"label": "7d"}]}', 0), ("", 1)):
             with self.subTest(stdout=stdout, code=code):
