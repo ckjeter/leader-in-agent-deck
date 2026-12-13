@@ -75,7 +75,7 @@ Pieces with no dependency on each other launch at the same time.
 
 A bakeoff sends one piece to two workers so the ledger gets a real comparison. It is how new workers get tried.
 
-- When `route.<class>.bakeoff_challenger` is not null, run one bakeoff in this round of pieces, never more than one. Pick the piece whose result is easiest to compare side by side, and send it to both `pick` and the challenger. The helper offers a challenger only when both pools have room, and takes a worker from the pools that have a default slot: another pool than `pick` first, then the fewest rows in that class.
+- When `route.<class>.bakeoff_challenger` is not null, run one bakeoff in this round of pieces, never more than one. Pick the piece whose result is easiest to compare side by side, and send it to both `pick` and the challenger. The helper offers a challenger only when both pools have room. It is a worker on trial (`[bakeoff] try` in the roster) or the next choice in that class's default list, another pool than `pick` first. A worker with no slot in the class and no trial is never offered. Once a pair has been compared twice in that class within 30 days it is settled and no longer offered.
 - You may swap the challenger for another installed worker in an `ok` pool when the suggested one clearly cannot do the piece. Say why.
 - Tell the user before launching: which piece, which two workers, and that it costs one extra run. They can turn bakeoffs off in plain words ("no bakeoffs", "save quota"). That holds for the rest of the task, and the next task starts with them on again.
 - Each copy of an `impl` piece gets its own `--worktree`.
@@ -184,8 +184,8 @@ What you do with it depends on `[upkeep] auto` in the roster.
 **On.** The user has handed you the upkeep. Edit the roster file that `health` names, then list every change in the report.
 
 1. **Add.** For a `newer` entry with `newer_worker: null`, add a worker for the newer model: copy the old entry, replace the model id in `launch` and `direct`, and write the date in its `note`. It gets no default slot yet.
-2. **Try.** While a newer worker has no default slot, use it as the bakeoff challenger for the classes its older version holds, in place of the suggested one.
-3. **Promote.** Put the newer worker in the old one's position in a class's default list once it has earned it in that class: it was used in a bakeoff against the old one, or it has two `done` rows with grade 2 or better and none failed. The old worker stays in the roster without that slot.
+2. **Try.** Add the newer worker to `[bakeoff] try`. The helper then offers it as the challenger in every class where it has no slot.
+3. **Promote.** Put the newer worker in the old one's position in a class's default list once it has earned it in that class: it was used in a bakeoff against the old one, or it has two `done` rows with grade 2 or better and none failed. Take it out of `[bakeoff] try` when it holds every slot its older version held. The old worker stays in the roster without that slot, and is not offered as a challenger again.
 4. **Drop.** Take a `gone` worker out of every default list. Leave its entry and say so in its `note`.
 
 Limits that hold even when it is on:

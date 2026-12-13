@@ -38,7 +38,11 @@ limit_hold_minutes = 300  # after a worker hits a limit, keep its pool closed th
 # also turn it off for a task by saying so.
 [bakeoff]
 enabled = true
-# pools = ["claude", "codex"]   # where challengers come from. Default: every pool with a default slot
+# The challenger is a worker on trial, or the next choice in the class's default list. Nothing else is offered.
+# try = ["codex/some-new-model"]   # workers on trial: offered first, in every class where they have no slot
+# settle_after = 2                # a pair compared this many times in a class is not offered again...
+# settle_days = 30                # ...within this many days
+# pools = ["claude", "codex"]     # optional: only take challengers from these pools
 
 # `leader roster --drift` compares this file with the models your CLIs offer.
 # With auto = true the leader also edits this file after a task: it adds a newer

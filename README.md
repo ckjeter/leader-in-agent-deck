@@ -69,7 +69,7 @@ Asking in plain words works too. An agent may also suggest leader mode on its ow
 - Subscriptions I already pay for do most of the work.
 - The strongest model stays on the leader.
 - The same model appears under two harnesses on purpose, so the ledger can tell the model from the harness.
-- Models I am only curious about get no default slot. New workers get tried through bakeoffs: one piece per round goes to the default and to the worker with the least data, when both pools have room. It is on by default and the user can turn it off for a task by saying so.
+- Models I am only curious about get no default slot. New workers get tried through bakeoffs: one piece per round goes to the default and to a challenger, when both pools have room. The challenger is a worker I put on trial or the next choice for that class, and a pair that has been compared twice in 30 days is left alone. It is on by default and the user can turn it off for a task by saying so.
 
 ## The ledger
 

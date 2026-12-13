@@ -155,6 +155,48 @@ class LaunchTests(unittest.TestCase):
         with self.two_pools(70, 10):
             self.assertEqual(self.roster_report()["route"]["impl"], {"pick": "first", "bakeoff_challenger": None})
 
+    def bakeoff_row(self, cls, bakeoff, worker, days_ago=0):
+        ts = leader.datetime.fromtimestamp(leader.time.time() - days_ago * 86400).astimezone().isoformat()
+        leader.append_event("test", {"v": 1, "type": "dispatch", "route": "delegate", "ts": ts, "class": cls,
+                                     "bakeoff": bakeoff, "worker": {"id": worker}, "outcome": "done"})
+
+    def test_challenger_is_the_next_choice_of_that_class_and_never_a_worker_without_a_slot(self):
+        with self.two_pools(10, 10):
+            self.roster["workers"]["old"] = {"pool": "b", "launch": [], "direct": ["pi"]}
+            self.roster["workers"]["third"] = {"pool": "b", "launch": [], "direct": ["pi"]}
+            self.roster["defaults"] = {"impl": ["first", "second"], "review": ["first", "third"], "read": ["first"]}
+            route = self.roster_report(cls=None)["route"]
+        self.assertEqual(route["impl"]["bakeoff_challenger"], "second")
+        self.assertEqual(route["review"]["bakeoff_challenger"], "third")
+        self.assertIsNone(route["read"]["bakeoff_challenger"])
+        self.assertIsNone(route["write"]["bakeoff_challenger"])
+
+    def test_a_worker_on_trial_goes_first_in_the_classes_where_it_has_no_slot(self):
+        with self.two_pools(10, 10):
+            self.roster["workers"]["new"] = {"pool": "a", "launch": [], "direct": ["pi"]}
+            self.roster["defaults"] = {"impl": ["first", "second"], "review": ["first", "new"]}
+            self.roster["bakeoff"] = {"try": ["new", "not-in-roster"]}
+            route = self.roster_report(cls=None)["route"]
+        self.assertEqual(route["impl"]["bakeoff_challenger"], "new")
+        self.assertEqual(route["review"]["bakeoff_challenger"], "new")
+        self.assertIsNone(route["read"]["bakeoff_challenger"])
+
+    def test_a_pair_compared_twice_in_thirty_days_is_settled(self):
+        self.bakeoff_row("impl", "b1", "first")
+        self.bakeoff_row("impl", "b1", "second")
+        self.bakeoff_row("impl", "old", "first", days_ago=40)
+        self.bakeoff_row("impl", "old", "second", days_ago=40)
+        self.bakeoff_row("review", "b2", "first")
+        self.bakeoff_row("review", "b2", "second")
+        with self.two_pools(10, 10):
+            self.assertEqual(self.roster_report()["route"]["impl"]["bakeoff_challenger"], "second")
+        self.bakeoff_row("impl", "b3", "first")
+        self.bakeoff_row("impl", "b3", "second")
+        with self.two_pools(10, 10):
+            self.assertIsNone(self.roster_report()["route"]["impl"]["bakeoff_challenger"])
+            self.roster["bakeoff"] = {"settle_after": 3}
+            self.assertEqual(self.roster_report()["route"]["impl"]["bakeoff_challenger"], "second")
+
     def test_bakeoff_can_be_switched_off_in_the_roster(self):
         with self.two_pools(10, 10):
             self.roster["bakeoff"] = {"enabled": False}

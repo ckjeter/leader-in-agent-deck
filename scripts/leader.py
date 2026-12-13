@@ -453,17 +453,35 @@ def cmd_roster(args):
         return available.get(w, False) and pools.get(workers[w].get("pool"), {}).get("ok", True)
 
     bake = roster.get("bakeoff", {})
-    bake_pools = set(bake.get("pools") or {workers[w].get("pool") for ws in roster.get("defaults", {}).values()
-                                           for w in ws if w in workers})
+    trial = [w for w in bake.get("try", []) if w in workers]
+    since = time.time() - bake.get("settle_days", 30) * 86400
+    compared = {}  # (class, bakeoff id) -> the workers that got that piece
+    for r in dispatches:
+        try:
+            recent = datetime.fromisoformat(r["ts"]).timestamp() >= since
+        except (KeyError, TypeError, ValueError):
+            recent = False
+        if r.get("bakeoff") and recent:
+            compared.setdefault((r.get("class"), r["bakeoff"]), set()).add((r.get("worker") or {}).get("id"))
+
+    def met(c, a, b):
+        return sum(1 for (cls, _), ws in compared.items() if cls == c and {a, b} <= ws)
+
     route = {}
     for c in classes:
         pick = next((w for w in defaults[c] if usable(w)), None)
-        challengers = [w for w in workers if w != pick and usable(w) and workers[w].get("pool") in bake_pools
-                       and pools.get(workers[w].get("pool"), {}).get("room_for_bakeoff")]
+        # A challenger is asked for, never found: a worker on trial, or this class's next choices after the pick.
+        # A worker with no slot here and no trial is left alone, however few rows it has.
+        after = defaults[c][defaults[c].index(pick) + 1:] if pick else []
+        asked = list(dict.fromkeys([w for w in trial if w not in defaults[c]] + after)) if pick else []
+        challengers = [w for w in asked if w in workers and w != pick and usable(w)
+                       and (not bake.get("pools") or workers[w].get("pool") in bake["pools"])
+                       and pools.get(workers[w].get("pool"), {}).get("room_for_bakeoff")
+                       and met(c, pick, w) < bake.get("settle_after", 2)]
         # Another pool first: a different vendor tells more, and the extra run does not draw on the same window.
         challenger = min(challengers, default=None,
-                         key=lambda w: (bool(pick) and workers[w].get("pool") == workers[pick].get("pool"),
-                                        stats.get(w, {}).get(c, {}).get("n", 0)))
+                         key=lambda w: (w not in trial, workers[w].get("pool") == workers[pick].get("pool"),
+                                        met(c, pick, w), asked.index(w)))
         if not (bake.get("enabled", True) and pick
                 and pools.get(workers[pick].get("pool"), {}).get("room_for_bakeoff")):
             challenger = None
