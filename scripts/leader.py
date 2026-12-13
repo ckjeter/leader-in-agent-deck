@@ -209,6 +209,14 @@ def opencode_go_usage():
         windows = [{"label": label, "used_percentage": usage[name]["percent"],
                     "resets_at": int(datetime.fromisoformat(usage[name]["resetsAt"].replace("Z", "+00:00")).timestamp())}
                    for name, label in (("rolling", "5h"), ("weekly", "7d"), ("monthly", "30d")) if name in usage]
+    except urllib.request.HTTPError as e:
+        # A plan that has ended answers 403 with a reason. That closes the pool, it is not a missing reading.
+        try:
+            reason = json.loads(e.read())["metadata"]["reason"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return {"windows": [], "as_of": int(time.time()), "source": "opencode go usage endpoint",
+                "closed": f"the subscription has {reason}"} if reason == "ended" else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
     return {"windows": windows, "as_of": int(time.time()), "source": "opencode go usage endpoint"} if windows else None
@@ -248,7 +256,9 @@ def command_usage(pool, spec):
         windows = [{"label": str(w["label"]), "used_percentage": w["used_percentage"] + 0,
                     "resets_at": int(w["resets_at"]) if w.get("resets_at") else None} for w in data["windows"]]
         reading = {"windows": windows, "as_of": int(data.get("as_of") or time.time()), "source": "gauge command",
-                   "stale": bool(data.get("stale"))} if windows else None
+                   "stale": bool(data.get("stale"))} if windows or data.get("closed") else None
+        if reading and data.get("closed"):
+            reading["closed"] = str(data["closed"])
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         reading = None
     if reading is None:
@@ -287,7 +297,7 @@ def pool_usage(roster, events):
             entry = opencode_go_usage() or entry
         elif gauge == "command":
             entry = command_usage(name, spec) or entry
-        why, room = [], True
+        why, room = ([entry["closed"]] if entry.get("closed") else []), True
         for w in entry["windows"] or []:
             used = w.get("used_percentage")
             if used is None:
