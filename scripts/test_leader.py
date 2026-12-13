@@ -320,6 +320,23 @@ class LaunchTests(unittest.TestCase):
         run.assert_not_called()
         self.assertEqual((pool["installed"], pool["source"], pool["ok"]), (False, None, True))
 
+    def test_an_ended_subscription_closes_the_pool(self):
+        body = json.dumps({"type": "error", "error": {"type": "EntitlementError"},
+                           "metadata": {"reason": "ended", "product": "go"}}).encode()
+        ended = leader.urllib.request.HTTPError("u", 403, "Forbidden", {}, io.BytesIO(body))
+        self.roster.update({"pools": {"go": {"gauge": "opencode-go"}}, "defaults": {"impl": ["test"]}})
+        with patch.object(leader, "opencode_go_key", return_value="k"), \
+             patch.object(leader.urllib.request, "urlopen", side_effect=ended):
+            report = self.roster_report()
+        self.assertEqual(report["pools"]["go"]["why"], ["the subscription has ended"])
+        self.assertIsNone(report["route"]["impl"]["pick"])
+        other = leader.urllib.request.HTTPError("u", 403, "Forbidden", {}, io.BytesIO(b"<html>blocked</html>"))
+        with patch.object(leader, "opencode_go_key", return_value="k"), \
+             patch.object(leader.urllib.request, "urlopen", side_effect=other):
+            self.assertIsNone(leader.opencode_go_usage())
+        pool, _ = self.command_gauge('{"windows": [], "closed": "plan cancelled"}', gauge_ttl_seconds=0)
+        self.assertEqual((pool["ok"], pool["why"]), (False, ["plan cancelled"]))
+
     def test_command_gauge_falls_back_to_the_last_good_reading_marked_stale(self):
         for stdout, code in (("<html>", 0), ('{"windows": []}', 0), ('{"windows": [{"label": "7d"}]}', 0), ("", 1)):
             with self.subTest(stdout=stdout, code=code):

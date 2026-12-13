@@ -70,7 +70,7 @@ console = "https://opencode.ai/console"
 # Any other pool: your own command. It prints one JSON object and exits 0:
 #   {"windows": [{"label": "7d", "used_percentage": 20, "resets_at": 1893474000}], "as_of": 1893400000, "stale": false}
 # `label` picks the cap (`max_<label>` under [budget], 90 when there is none). `resets_at` and `as_of` are Unix
-# seconds, and `resets_at`, `as_of` and `stale` may be left out. The last good reading is kept under
+# seconds, and `resets_at`, `as_of` and `stale` may be left out. `"closed": "<reason>"` closes the pool, for a plan that has ended. The last good reading is kept under
 # $LEADER_HOME/cache, reused for `gauge_ttl_seconds`, and shown with `stale: true` when the command fails.
 # [pools.my-plan]
 # kind = "subscription"
